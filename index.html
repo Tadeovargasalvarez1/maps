@@ -3064,6 +3064,7 @@ Deep Learning -> usa -> Redes neuronales`;
         dom.svg.addEventListener("pointerdown", (event) => {
           if (event.button !== 0) return;
           closeContextMenu();
+          state.lastNodeTap = null;
           const world = clientToWorld(event.clientX, event.clientY);
           if (event.shiftKey) {
             state.selectionRect = {
@@ -3143,9 +3144,7 @@ Deep Learning -> usa -> Redes neuronales`;
           if (!nodeEl) return;
           const node = getNode(nodeEl.dataset.nodeId);
           if (!node) return;
-          const next = prompt("Texto del nodo", node.text);
-          if (next === null || !next.trim()) return;
-          mutate(() => updateNodeText(node.id, next.trim()), "Editar texto");
+          startInlineEdit(node, nodeEl);
         });
 
         dom.svg.addEventListener("contextmenu", (event) => {
@@ -3237,6 +3236,85 @@ Deep Learning -> usa -> Redes neuronales`;
               else edge.style[key] = kind === "number" ? Number(controls[controlId].value) : controls[controlId].value;
             }, "Editar conexion");
           });
+        });
+      }
+
+      function startInlineEdit(node, nodeEl) {
+        if (state.isExporting) return;
+        const existing = document.querySelector(".inline-edit");
+        if (existing && existing.dataset.nodeId === node.id) {
+          existing.focus();
+          existing.select();
+          return;
+        }
+        if (existing) existing.remove();
+
+        const box = nodeBox(node);
+        const visual = nodeVisual(node);
+        const rect = nodeEl.getBoundingClientRect();
+        const width = Math.max(box.width, 90);
+        const height = Math.max(box.height, 30);
+
+        const input = document.createElement("input");
+        input.type = "text";
+        input.className = "inline-edit";
+        input.value = node.text;
+        input.dataset.nodeId = node.id;
+        input.setAttribute("aria-label", "Editar texto del nodo");
+        input.style.cssText = [
+          "position:fixed",
+          `left:${rect.left}px`,
+          `top:${rect.top}px`,
+          `width:${width}px`,
+          `height:${height}px`,
+          "margin:0",
+          "padding:6px 10px",
+          "border:0",
+          "border-radius:8px",
+          "background:rgba(5,6,15,0.92)",
+          "color:#d8ecf8",
+          `font-family:${visual.font}`,
+          `font-size:${visual.fontSize}px`,
+          `font-weight:${visual.bold ? 800 : 650}`,
+          `font-style:${visual.italic ? "italic" : "normal"}`,
+          `text-align:${visual.align === "left" ? "left" : visual.align === "right" ? "right" : "center"}`,
+          `line-height:${box.lineHeight}px`,
+          "box-shadow:inset 0 0 0 1px rgba(102,58,243,0.7), inset 0 1px 1px rgba(216,236,248,0.2), 0 16px 32px rgba(0,0,0,0.5)",
+          "outline:none",
+          "z-index:80",
+          "pointer-events:auto",
+          "box-sizing:border-box"
+        ].join(";");
+
+        let done = false;
+        const finish = (save) => {
+          if (done) return;
+          done = true;
+          const value = input.value.trim();
+          input.remove();
+          if (save && value && value !== node.text) {
+            mutate(() => updateNodeText(node.id, value), "Editar texto");
+          }
+        };
+
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            finish(true);
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            finish(false);
+          }
+        });
+        input.addEventListener("blur", () => finish(true));
+        input.addEventListener("pointerdown", (event) => event.stopPropagation());
+        input.addEventListener("mousedown", (event) => event.stopPropagation());
+        input.addEventListener("dblclick", (event) => event.stopPropagation());
+
+        document.body.appendChild(input);
+        requestAnimationFrame(() => {
+          input.focus();
+          input.select();
         });
       }
 
@@ -4172,6 +4250,17 @@ Deep Learning -> usa -> Redes neuronales`;
         group.addEventListener("pointerdown", (event) => {
           if (event.button !== 0) return;
           event.stopPropagation();
+          const now = Date.now();
+          const isDouble = state.lastNodeTap
+            && state.lastNodeTap.id === node.id
+            && (now - state.lastNodeTap.time) < 380;
+          state.lastNodeTap = { id: node.id, time: now };
+          if (isDouble) {
+            event.preventDefault();
+            state.drag = null;
+            startInlineEdit(node, group);
+            return;
+          }
           if (state.connectingSource && state.connectingSource !== node.id) {
             mutate(() => createManualEdge(state.connectingSource, node.id), "Crear conexion");
             state.connectingSource = null;
@@ -4201,8 +4290,8 @@ Deep Learning -> usa -> Redes neuronales`;
 
         group.addEventListener("keydown", (event) => {
           if (event.key === "Enter") {
-            const next = prompt("Texto del nodo", node.text);
-            if (next) mutate(() => updateNodeText(node.id, next.trim()), "Editar texto");
+            event.preventDefault();
+            startInlineEdit(node, group);
           }
         });
 
